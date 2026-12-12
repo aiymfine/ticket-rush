@@ -1,0 +1,15 @@
+# One shared image for every Node.js service in this project.
+# Keeps the stack small: a single build, four containers with different commands.
+FROM node:20-alpine
+
+WORKDIR /app
+ENV NODE_ENV=production
+
+# Dependencies first (layer cache friendly).
+COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
+
+# Application code.
+COPY . .
+
+EXPOSE 8080

@@ -1,0 +1,48 @@
+=== E1: oversell under contention (flash sale) ===
+Fri Dec 11 13:37:15 UTC 2026
+
+ Container ticket-rush-node-base-run-253ae833bcc1 Creating 
+ Container ticket-rush-node-base-run-253ae833bcc1 Created 
+[loadtest] target=http://gateway:8080 event=flash-neon buyers=1000 concurrency=200 qty=1
+[loadtest] event: Neon Nights Flash Sale — capacity 100, available 100, price 12000.00
+[loadtest]   200/1000
+[loadtest]   400/1000
+[loadtest]   600/1000
+[loadtest]   800/1000
+[loadtest]   1000/1000
+
+[loadtest] ===== REPORT =====
+{
+  "event": "flash-neon",
+  "buyers": 1000,
+  "concurrency": 200,
+  "duration_s": 62.2,
+  "throughput_rps": 16.06,
+  "p50_ms": 8486,
+  "p95_ms": 26672,
+  "p99_ms": 29345,
+  "status_counts": {
+    "201": 101,
+    "409": 898,
+    "network": 1
+  },
+  "txn_retries_server_side": 0,
+  "final": {
+    "sold": 99,
+    "capacity": 100,
+    "available": 1
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=99 ≤ capacity=100 → OK ✓
+
+--- settle: waiting for payments to confirm ---
+--- inventory snapshot (CockroachDB) ---
+slug	total_capacity	available	sold
+flash-neon	100	7	93
+--- order status breakdown ---
+status	n	qty
+CANCELLED	8	8
+CONFIRMED	93	93
+
+loadtest exit code: 0 (0 = oversell invariant held)

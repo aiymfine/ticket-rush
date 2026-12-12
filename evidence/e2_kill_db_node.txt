@@ -1,0 +1,85 @@
+=== E2: DB node failure under load ===
+Fri Dec 11 13:38:44 UTC 2026
+ticket-rush-analytics-1	Up 5 minutes
+ticket-rush-crdb-1-1	Up 28 minutes (healthy)
+ticket-rush-crdb-2-1	Up 12 minutes (healthy)
+ticket-rush-crdb-3-1	Up 28 minutes (healthy)
+ticket-rush-gateway-1	Up 5 minutes
+ticket-rush-kafka-1	Up 32 minutes (healthy)
+ticket-rush-notifications-1	Up 5 minutes
+ticket-rush-orders-1	Up 5 minutes
+ticket-rush-payments-1	Up 5 minutes
+
+--- background load: 600 buyers / 100 concurrency (astana-winter-fest, cap 5000) ---
+--- killing crdb-2 mid-load ---
+ Container ticket-rush-crdb-2-1 Killing 
+ Container ticket-rush-crdb-2-1 Killed 
+Fri Dec 11 13:38:59 UTC 2026
+--- node status right after the kill ---
+NOTICE: No license is installed. Throttling will begin after 2026-12-18 13:06:18 +0000 UTC unless a license is installed before then.
+id	address	sql_address	build	started_at	updated_at	locality	is_available	is_live
+1	crdb-1:26257	crdb-1:26257	v24.3.38	2026-12-11 13:10:46.477273 +0000 UTC	2026-12-11 13:39:01.65177 +0000 UTC		true	true
+2	crdb-3:26257	crdb-3:26257	v24.3.38	2026-12-11 13:10:45.463269 +0000 UTC	2026-12-11 13:39:00.619335 +0000 UTC		true	true
+3	crdb-2:26257	crdb-2:26257	v24.3.38	2026-12-11 13:26:24.204702 +0000 UTC	2026-12-11 13:38:57.55839 +0000 UTC		false	false
+--- node status 15s later ---
+NOTICE: No license is installed. Throttling will begin after 2026-12-18 13:06:18 +0000 UTC unless a license is installed before then.
+id	address	sql_address	build	started_at	updated_at	locality	is_available	is_live
+1	crdb-1:26257	crdb-1:26257	v24.3.38	2026-12-11 13:10:46.477273 +0000 UTC	2026-12-11 13:39:19.574335 +0000 UTC		true	true
+2	crdb-3:26257	crdb-3:26257	v24.3.38	2026-12-11 13:10:45.463269 +0000 UTC	2026-12-11 13:39:18.654364 +0000 UTC		true	true
+3	crdb-2:26257	crdb-2:26257	v24.3.38	2026-12-11 13:26:24.204702 +0000 UTC	2026-12-11 13:39:03.494195 +0000 UTC		false	false
+ticket-rush-analytics-1	Up 5 minutes
+ticket-rush-crdb-1-1	Up 28 minutes (healthy)
+ticket-rush-crdb-3-1	Up 28 minutes (healthy)
+ticket-rush-gateway-1	Up 5 minutes
+ticket-rush-kafka-1	Up 33 minutes (healthy)
+ticket-rush-notifications-1	Up 5 minutes
+ticket-rush-orders-1	Up 5 minutes
+ticket-rush-payments-1	Up 5 minutes
+--- load test finished (exit 0) ---
+ Container ticket-rush-node-base-run-de70075f16c5 Creating 
+ Container ticket-rush-node-base-run-de70075f16c5 Created 
+[loadtest] target=http://gateway:8080 event=astana-winter-fest buyers=600 concurrency=100 qty=1
+[loadtest] event: Astana Winter Fest — capacity 5000, available 4967, price 25000.00
+[loadtest]   200/600
+[loadtest]   400/600
+[loadtest]   600/600
+
+[loadtest] ===== REPORT =====
+{
+  "event": "astana-winter-fest",
+  "buyers": 600,
+  "concurrency": 100,
+  "duration_s": 59.8,
+  "throughput_rps": 10.03,
+  "p50_ms": 8239,
+  "p95_ms": 18592,
+  "p99_ms": 21719,
+  "status_counts": {
+    "201": 583,
+    "network": 17
+  },
+  "txn_retries_server_side": 1,
+  "final": {
+    "sold": 615,
+    "capacity": 5000,
+    "available": 4385
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=615 ≤ capacity=5000 → OK ✓
+
+--- bringing crdb-2 back ---
+ Container ticket-rush-crdb-2-1 Starting 
+ Container ticket-rush-crdb-2-1 Started 
+id	address	sql_address	build	started_at	updated_at	locality	is_available	is_live
+1	crdb-1:26257	crdb-1:26257	v24.3.38	2026-12-11 13:10:46.477273 +0000 UTC	2026-12-11 13:40:29.928128 +0000 UTC		true	true
+2	crdb-3:26257	crdb-3:26257	v24.3.38	2026-12-11 13:10:45.463269 +0000 UTC	2026-12-11 13:40:27.692353 +0000 UTC		true	true
+3	crdb-2:26257	crdb-2:26257	v24.3.38	2026-12-11 13:40:11.494562 +0000 UTC	2026-12-11 13:40:29.980943 +0000 UTC		true	true
+--- settle, then order status breakdown ---
+status	n	qty
+CANCELLED	27	27
+CONFIRMED	283	283
+PENDING_PAYMENT	307	307
+
+--- inventory invariant (checked THROUGH the failure; empty = held) ---
+slug	committed	in_live_orders

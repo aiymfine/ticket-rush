@@ -1,0 +1,17 @@
+{
+  "name": "ticket-rush",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "High-Load Applications final project: flash-sale ticket platform on CockroachDB (Raft, serializable) + Kafka event-driven services",
+  "scripts": {
+    "smoke": "node scripts/smoke.mjs",
+    "loadtest": "node scripts/loadtest.mjs"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "kafkajs": "^2.2.0",
+    "pg": "^8.12.0",
+    "protobufjs": "^7.3.2"
+  }
+}

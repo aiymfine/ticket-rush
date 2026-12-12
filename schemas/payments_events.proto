@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package tickr;
+
+// Emitted by the payment service after processing an order.
+// Denormalized on purpose: downstream consumers (orders, notifications,
+// analytics) get everything they need without a join — a deliberate
+// event-carried state transfer trade-off.
+message PaymentResult {
+  string payment_id = 1;
+  string order_id = 2;
+  string event_id = 3;
+  string status = 4;           // SUCCEEDED | FAILED
+  int64 processed_at_unix = 5;
+  int32 quantity = 6;
+  string total_price = 7;
+}

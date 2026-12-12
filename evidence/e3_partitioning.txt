@@ -1,0 +1,44 @@
+=== E3: partitioning & replication topology ===
+Fri Dec 11 13:40:47 UTC 2026
+
+--- replication zone for the database (num_replicas = 3) ---
+target	raw_config_sql
+RANGE default	"ALTER RANGE default CONFIGURE ZONE USING
+	range_min_bytes = 134217728,
+	range_max_bytes = 536870912,
+	gc.ttlseconds = 14400,
+	num_replicas = 3,
+	constraints = '[]',
+	lease_preferences = '[]'"
+
+--- ranges of the ORDERS primary index, with lease holders (one range per event) ---
+start_key	end_key	range_id	range_size_mb	lease_holder	lease_holder_locality	replicas	replica_localities	voting_replicas	non_voting_replicas	learner_replicas	split_enforced_until	range_size	span_stats
+<before:/Table/106>	"…/1/""\x1d\xa2:\tS4H\xaa\x94\xc3R\xbex\x11\x8f\r""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	77	0.13749000000000000000	3		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	NULL	137490	"{""approximate_disk_bytes"": 130281, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 14326, ""key_count"": 14, ""live_bytes"": 1326, ""live_count"": 14, ""sys_bytes"": 419, ""sys_count"": 7, ""val_bytes"": 123164, ""val_count"": 1169}"
+"…/1/""\x1d\xa2:\tS4H\xaa\x94\xc3R\xbex\x11\x8f\r""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	"…/1/""3j\x8f#\x04\x14HŶ\xae6\xe7=\x8b\x18\x87""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	74	0.072840000000000000000	1		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	72840	"{""approximate_disk_bytes"": 151279, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 19817, ""key_count"": 300, ""live_bytes"": 42865, ""live_count"": 300, ""sys_bytes"": 1177, ""sys_count"": 7, ""val_bytes"": 53023, ""val_count"": 600}"
+"…/1/""3j\x8f#\x04\x14HŶ\xae6\xe7=\x8b\x18\x87""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	"…/1/""\xb9}\x9b\\%fA\x9d\xa4q'\xec\x8fe\x1d\x16""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	75	0	2		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	0	"{""approximate_disk_bytes"": 76834, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 0, ""key_count"": 0, ""live_bytes"": 0, ""live_count"": 0, ""sys_bytes"": 990, ""sys_count"": 7, ""val_bytes"": 0, ""val_count"": 0}"
+"…/1/""\xb9}\x9b\\%fA\x9d\xa4q'\xec\x8fe\x1d\x16""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	"…/1/""\xb9\x9d \xe6\x93\xd2@N\x96\x8bP\xab\x1dg\xed\xb6""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	70	0	1		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	0	"{""approximate_disk_bytes"": 76834, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 0, ""key_count"": 0, ""live_bytes"": 0, ""live_count"": 0, ""sys_bytes"": 1119, ""sys_count"": 7, ""val_bytes"": 0, ""val_count"": 0}"
+"…/1/""\xb9\x9d \xe6\x93\xd2@N\x96\x8bP\xab\x1dg\xed\xb6""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	"…/1/""\xc0\xda\xfaX\x89\xa6I̞i\x1du\x90\xa0Z\x19""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	71	0.12413000000000000000	1		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	124130	"{""approximate_disk_bytes"": 223018, ""intent_bytes"": 103, ""intent_count"": 1, ""key_bytes"": 37850, ""key_count"": 617, ""live_bytes"": 87528, ""live_count"": 617, ""sys_bytes"": 2886, ""sys_count"": 12, ""val_bytes"": 86076, ""val_count"": 992}"
+"…/1/""\xc0\xda\xfaX\x89\xa6I̞i\x1du\x90\xa0Z\x19""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	"…/1/""\xd5S2\xf0\x99\rE.\xaa\xd2\xc4\x0f\x8f\xe0\x91d""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	76	0.0024190000000000000000	2		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	2419	"{""approximate_disk_bytes"": 76734, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 648, ""key_count"": 8, ""live_bytes"": 281, ""live_count"": 2, ""sys_bytes"": 990, ""sys_count"": 7, ""val_bytes"": 1771, ""val_count"": 26}"
+"…/1/""\xd5S2\xf0\x99\rE.\xaa\xd2\xc4\x0f\x8f\xe0\x91d""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	"…/1/""خ\xec\xeb\x9bwK^\xbf8\x9b\xff@u\xb6\xca""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	72	0	1		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	0	"{""approximate_disk_bytes"": 76734, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 0, ""key_count"": 0, ""live_bytes"": 0, ""live_count"": 0, ""sys_bytes"": 1119, ""sys_count"": 7, ""val_bytes"": 0, ""val_count"": 0}"
+"…/1/""خ\xec\xeb\x9bwK^\xbf8\x9b\xff@u\xb6\xca""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"""	<after:/Max>	73	1.2236560000000000000	1		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	1223656	"{""approximate_disk_bytes"": 1940095, ""intent_bytes"": 136, ""intent_count"": 4, ""key_bytes"": 463054, ""key_count"": 9309, ""live_bytes"": 800137, ""live_count"": 7030, ""sys_bytes"": 4444, ""sys_count"": 39, ""val_bytes"": 759803, ""val_count"": 12812}"
+
+--- ranges of the hash-sharded index on order_id (16 buckets) ---
+start_key	end_key	range_id	range_size_mb	lease_holder	lease_holder_locality	replicas	replica_localities	voting_replicas	non_voting_replicas	learner_replicas	split_enforced_until	range_size	span_stats
+"<before:/Table/107/1/""خ\xec\xeb\x9bwK^\xbf8\x9b\xff@u\xb6\xca""/""\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"">"	<after:/Max>	73	1.2303930000000000000	1		{1,2,3}	"{"""","""",""""}"	{1,2,3}	{}	{}	2262-04-11 23:47:16.854776	1230393	"{""approximate_disk_bytes"": 198471, ""intent_bytes"": 0, ""intent_count"": 0, ""key_bytes"": 59708, ""key_count"": 1073, ""live_bytes"": 62825, ""live_count"": 1020, ""sys_bytes"": 0, ""sys_count"": 0, ""val_bytes"": 6955, ""val_count"": 1126}"
+
+--- SHOW RANGE FOR ROW: which node serves a concrete order row ---
+row (event_id, order_id): b99d20e6-93d2-404e-968b-50ab1d67edb6,02aeb40f-e998-42de-95e8-29609e9759e5
+ERROR: at or near "for": syntax error
+SQLSTATE: 42601
+DETAIL: source SQL:
+SHOW RANGE FOR ROW IN TABLE ticket_rush.orders ('b99d20e6-93d2-404e-968b-50ab1d67edb6'::UUID, '02aeb40f-e998-42de-95e8-29609e9759e5'::UUID)
+           ^
+HINT: try \h SHOW RANGE
+Failed running "sql"
+(SHOW RANGE FOR ROW unsupported here — skipped)
+
+--- lease distribution across nodes (primary index) ---
+node_id	ranges_with_lease
+1	4
+2	2
+3	2

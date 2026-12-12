@@ -1,0 +1,256 @@
+name: ticket-rush
+
+# TicketRush — High-Load Applications final project.
+# Flash-sale ticket platform: 3-node CockroachDB (Raft, serializable, RF3)
+# + Kafka event backbone + Node.js services with outbox / idempotency / DLQ.
+
+x-runtime-env: &runtime-env
+  NODE_ENV: production
+  KAFKA_BROKERS: kafka:9092
+
+services:
+  # ------------------------------------------------------------------
+  # Single image shared by all Node.js services (built once, reused).
+  # ------------------------------------------------------------------
+  node-base:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.node
+    image: ticket-rush-node:local
+    restart: "no"
+    entrypoint: ["true"]
+
+  # ------------------------------------------------------------------
+  # CockroachDB cluster: 3 nodes, replication factor 3, Raft per range.
+  # crdb-1 bootstraps the cluster, crdb-2/3 join it.
+  # ------------------------------------------------------------------
+  crdb-1:
+    image: cockroachdb/cockroach:latest-v24.3
+    # All three nodes share the same --join list; the cluster is then
+    # bootstrapped by the crdb-init one-shot service (cockroach init).
+    command: start --insecure --advertise-addr=crdb-1:26257 --listen-addr=0.0.0.0:26257 --http-addr=0.0.0.0:8080 --cache=128MiB --max-sql-memory=128MiB --max-offset=4s --join=crdb-1:26257
+    volumes:
+      - crdb-1-data:/cockroach/cockroach-data
+    ports:
+      - "8090:8080"   # CRDB admin UI (through crdb-1 only)
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "cockroach", "sql", "--insecure", "--host=127.0.0.1", "-e", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  crdb-2:
+    image: cockroachdb/cockroach:latest-v24.3
+    command: start --insecure --advertise-addr=crdb-2:26257 --listen-addr=0.0.0.0:26257 --http-addr=0.0.0.0:8080 --cache=128MiB --max-sql-memory=128MiB --max-offset=4s --join=crdb-1:26257
+    volumes:
+      - crdb-2-data:/cockroach/cockroach-data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "cockroach", "sql", "--insecure", "--host=127.0.0.1", "-e", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  crdb-3:
+    image: cockroachdb/cockroach:latest-v24.3
+    command: start --insecure --advertise-addr=crdb-3:26257 --listen-addr=0.0.0.0:26257 --http-addr=0.0.0.0:8080 --cache=128MiB --max-sql-memory=128MiB --max-offset=4s --join=crdb-1:26257
+    volumes:
+      - crdb-3-data:/cockroach/cockroach-data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "cockroach", "sql", "--insecure", "--host=127.0.0.1", "-e", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # ------------------------------------------------------------------
+  # Kafka (KRaft, single broker): event backbone.
+  # 3 partitions per topic; ordering per key (order_id).
+  # ------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms256m"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  # ------------------------------------------------------------------
+  # One-shot: `cockroach init` bootstraps the pending 3-node cluster.
+  # Retries until the nodes accept RPC, tolerates "already initialized".
+  # ------------------------------------------------------------------
+  crdb-init:
+    image: cockroachdb/cockroach:latest-v24.3
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until ./cockroach init --insecure --host=crdb-1:26257 2>/tmp/init.log; do
+          grep -qi "already.*initialized" /tmp/init.log && break
+          echo "waiting for CRDB nodes to accept connections..."
+          sleep 2
+        done
+        echo "cluster initialized (or was already)"
+    depends_on:
+      crdb-1:
+        condition: service_started
+      crdb-2:
+        condition: service_started
+      crdb-3:
+        condition: service_started
+    restart: "no"
+
+  # ------------------------------------------------------------------
+  # One-shot: schema + splits + seed + Kafka topics, then exits 0.
+  # ------------------------------------------------------------------
+  db-init:
+    image: ticket-rush-node:local
+    pull_policy: never
+    command: node services/db-init/src/index.mjs
+    environment:
+      <<: *runtime-env
+      SERVICE_NAME: db-init
+      DATABASE_URL: postgres://root@crdb-1:26257/defaultdb?sslmode=disable
+    depends_on:
+      node-base:
+        condition: service_completed_successfully
+      crdb-init:
+        condition: service_completed_successfully
+      crdb-1:
+        condition: service_healthy
+      crdb-2:
+        condition: service_healthy
+      crdb-3:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  # ------------------------------------------------------------------
+  # Core service: REST API + serializable transactions + outbox
+  # publisher + expiry sweeper + payment-result consumer.
+  # ------------------------------------------------------------------
+  orders:
+    image: ticket-rush-node:local
+    pull_policy: never
+    command: node services/orders/src/index.mjs
+    environment:
+      <<: *runtime-env
+      SERVICE_NAME: orders
+      DATABASE_URL: postgres://root@crdb-1:26257/ticket_rush?sslmode=disable
+      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-120}
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # Payment simulator: stateless consumer, no database access at all
+  # (external PSP stand-in). Publishes PaymentResult events.
+  # ------------------------------------------------------------------
+  payments:
+    image: ticket-rush-node:local
+    pull_policy: never
+    command: node services/payments/src/index.mjs
+    environment:
+      <<: *runtime-env
+      SERVICE_NAME: payments
+      PAYMENT_SUCCESS_RATE: ${PAYMENT_SUCCESS_RATE:-0.92}
+      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-120}
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # Notifications: consumer of payment results + expired reservations.
+  # Owns the notifications_log table.
+  # ------------------------------------------------------------------
+  notifications:
+    image: ticket-rush-node:local
+    pull_policy: never
+    command: node services/notifications/src/index.mjs
+    environment:
+      <<: *runtime-env
+      SERVICE_NAME: notifications
+      DATABASE_URL: postgres://root@crdb-1:26257/ticket_rush?sslmode=disable
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # Analytics: consumes order/payment events, maintains rollup tables,
+  # serves /stats for the dashboard.
+  # ------------------------------------------------------------------
+  analytics:
+    image: ticket-rush-node:local
+    pull_policy: never
+    command: node services/analytics/src/index.mjs
+    environment:
+      <<: *runtime-env
+      SERVICE_NAME: analytics
+      DATABASE_URL: postgres://root@crdb-1:26257/ticket_rush?sslmode=disable
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # Gateway: serves the static frontend + reverse-proxies REST APIs.
+  # The only service exposed to the host.
+  # ------------------------------------------------------------------
+  gateway:
+    image: ticket-rush-node:local
+    pull_policy: never
+    command: node services/gateway/src/index.mjs
+    environment:
+      <<: *runtime-env
+      SERVICE_NAME: gateway
+      ORDERS_URL: http://orders:8081
+      ANALYTICS_URL: http://analytics:8084
+      NOTIFICATIONS_URL: http://notifications:8083
+    ports:
+      - "8080:8080"
+    depends_on:
+      orders:
+        condition: service_started
+      payments:
+        condition: service_started
+      notifications:
+        condition: service_started
+      analytics:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  crdb-1-data:
+  crdb-2-data:
+  crdb-3-data:
+  kafka-data:

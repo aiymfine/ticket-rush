@@ -1,0 +1,32 @@
+=== E5: end-to-end delivery semantics (smoke suite) ===
+Sat Dec 12 18:48:05 UTC 2026
+ Container ticket-rush-node-base-run-805915d55167 Creating 
+ Container ticket-rush-node-base-run-805915d55167 Created 
+
+=== TicketRush smoke (QA event "qa-rehearsal", capacity 5) ===
+
+  ✓ gateway + orders health — db=up, db_nodes=3
+  ✓ CRDB cluster reports 3 nodes — db_nodes=3
+  ✓ catalogue served — 7 events
+  ✓ QA event fully restocked — available=5
+  ✓ place order → 201 PENDING_PAYMENT — order 819ae2df, qty 2
+  ✓ idempotent replay → 200, same order_id — replay flag=true
+  ✓ payment processed → order CONFIRMED — order 819ae2df
+  ✓ confirmation notification logged — async via Kafka
+  ✓ quantity 0 → 422 — quantity must be an integer between 1 and 10
+  ✓ missing idempotency key → 422 — client_order_id is required (idempotency key)
+  ✓ unknown event → 404 — event not found
+  ✓ over-capacity request → 409 sold out — sold out
+  ✓ unpaid reservation expires (sweeper) — order e6bb2c05
+  ✓ expired stock released back — available=3, expected=3
+  ✓ expiry notification logged — async via outbox→Kafka
+{"level":"WARN","timestamp":"2026-12-12T18:48:18.176Z","logger":"kafkajs","message":"KafkaJS v2.0.0 switched default partitioner. To retain the same partitioning behavior as in previous versions, create the producer with the option \"createPartitioner: Partitioners.LegacyPartitioner\". See the migration guide at https://kafka.js.org/docs/migration-guide-v2.0.0#producer-new-default-partitioner for details. Silence this warning by setting the environment variable \"KAFKAJS_NO_PARTITIONER_WARNING=1\""}
+{"level":"WARN","timestamp":"2026-12-12T18:48:18.178Z","logger":"kafkajs","message":"[Producer] Limiting retries for the idempotent producer may invalidate EoS guarantees"}
+  ✓ poison message dead-lettered (topic dlq.payments)
+  ✓ payments consumer survived the poison — status=ok
+  ✓ duplicate PaymentResult skipped by state guard
+  ✓ no duplicate payment row — rows=1
+  ✓ inventory invariant across ALL events — consistent everywhere
+
+=== SMOKE RESULT: 20 passed / 0 failed ===
+smoke exit code: 0

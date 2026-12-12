@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TicketRush — flash-sale ticket platform</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">🎟️</span> TicketRush</div>
+    <div class="tagline">
+      flash-sale ticket platform
+      <span class="chip">CockroachDB · Raft · serializable</span>
+      <span class="chip">Kafka · outbox · idempotent</span>
+    </div>
+    <div class="health" id="health"><span class="dot" id="health-dot"></span><span id="health-text">connecting…</span></div>
+  </header>
+
+  <section class="stats-row">
+    <div class="stat"><div class="stat-label">Revenue (confirmed)</div><div class="stat-value" id="stat-revenue">—</div></div>
+    <div class="stat"><div class="stat-label">Tickets sold</div><div class="stat-value" id="stat-tickets">—</div></div>
+    <div class="stat"><div class="stat-label">Orders placed</div><div class="stat-value" id="stat-orders">—</div></div>
+    <div class="stat"><div class="stat-label">Pending payment</div><div class="stat-value" id="stat-pending">—</div></div>
+    <div class="stat"><div class="stat-label">DB nodes live</div><div class="stat-value" id="stat-nodes">—</div></div>
+  </section>
+
+  <main class="layout">
+    <section class="events-col">
+      <h2 class="section-title">Upcoming events</h2>
+      <div class="events-grid" id="events-grid"><div class="empty">loading catalogue…</div></div>
+    </section>
+
+    <aside class="side-col">
+      <div class="panel">
+        <h2 class="section-title">Load test — simulate a flash sale</h2>
+        <div class="form-row">
+          <label>Event
+            <select id="lt-event"></select>
+          </label>
+          <label>Buyers
+            <input id="lt-buyers" type="number" min="10" max="5000" value="1000">
+          </label>
+          <label>Concurrency
+            <input id="lt-concurrency" type="number" min="1" max="500" value="200">
+          </label>
+        </div>
+        <button class="btn primary" id="lt-run">⚡ Run flash sale</button>
+        <div class="lt-progress hidden" id="lt-progress">
+          <div class="bar"><div class="bar-fill" id="lt-bar-fill"></div></div>
+          <div class="lt-progress-text" id="lt-progress-text"></div>
+        </div>
+        <div class="lt-results" id="lt-results"></div>
+      </div>
+
+      <div class="panel">
+        <h2 class="section-title">Live order feed</h2>
+        <ul class="feed" id="feed"><li class="empty">waiting for orders…</li></ul>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <div>High-Load Applications · final project · Kuzdenbay Aiym · Maxalamova Arailym</div>
+    <div class="muted">CockroachDB 3-node Raft · Kafka topics ×3 partitions · transactional outbox · protobuf events · idempotent consumers · DLQ</div>
+  </footer>
+
+  <div class="toast-wrap" id="toast-wrap"></div>
+  <script src="app.js"></script>
+</body>
+</html>

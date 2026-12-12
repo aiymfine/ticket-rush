@@ -1,0 +1,30 @@
+=== E4: follower / historical reads under write load ===
+Sat Dec 12 19:01:55 UTC 2026
+ Container ticket-rush-node-base-run-92a073bf0056 Creating 
+ Container ticket-rush-node-base-run-92a073bf0056 Created 
+[probe] event=dq-steppe capacity=3000 buyers=400 concurrency=60 duration=30s
+[probe] strong=912 follower=912 (lag 0) historical=912 (lag 0)
+[probe] strong=938 follower=912 (lag 26) historical=912 (lag 26)
+[probe] strong=977 follower=931 (lag 46) historical=931 (lag 46)
+[probe] strong=1022 follower=1001 (lag 21) historical=990 (lag 32)
+[probe] strong=1048 follower=1022 (lag 26) historical=1019 (lag 29)
+[probe] strong=1072 follower=1038 (lag 34) historical=1022 (lag 50)
+[probe] strong=1105 follower=1067 (lag 38) historical=1048 (lag 57)
+[probe] strong=1131 follower=1087 (lag 44) historical=1072 (lag 59)
+[probe] strong=1169 follower=1131 (lag 38) historical=1127 (lag 42)
+[probe] strong=1201 follower=1169 (lag 32) historical=1164 (lag 37)
+[probe] strong=1231 follower=1221 (lag 10) historical=1201 (lag 30)
+
+[probe] ===== REPORT =====
+{
+  "event": "dq-steppe",
+  "samples": 11,
+  "follower_read": {
+    "max_lag_tickets": 46,
+    "avg_lag_tickets": 28.64
+  },
+  "historical_read_5s": {
+    "max_lag_tickets": 59,
+    "avg_lag_tickets": 37.09
+  }
+}

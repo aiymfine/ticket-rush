@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package tickr;
+
+// Emitted (via the transactional outbox) when an order is placed
+// and its stock is reserved. Key: order_id.
+message OrderPlaced {
+  string order_id = 1;
+  string event_id = 2;
+  string user_id = 3;
+  int32 quantity = 4;
+  string total_price = 5;      // decimal carried as string: no float rounding
+  string client_order_id = 6;  // idempotency key supplied by the client
+  int64 placed_at_unix = 7;    // milliseconds since epoch
+}
+
+// Emitted when an unpaid reservation expires and stock is released.
+message ReservationExpired {
+  string order_id = 1;
+  string event_id = 2;
+  int32 quantity = 3;
+  int64 expired_at_unix = 4;
+}

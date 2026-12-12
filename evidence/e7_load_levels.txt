@@ -1,0 +1,126 @@
+=== E7: load levels 1 / 5 / 10 / 50 (300 buyers each, dq-steppe) ===
+Fri Dec 11 13:42:36 UTC 2026
+
+>>> concurrency = 1
+ Container ticket-rush-node-base-run-faa2efb34c7d Creating 
+ Container ticket-rush-node-base-run-faa2efb34c7d Created 
+[loadtest] target=http://gateway:8080 event=dq-steppe buyers=300 concurrency=1 qty=1
+[loadtest] event: Dala Qoshyntary Fest — capacity 3000, available 3000, price 8000.00
+[loadtest]   200/300
+
+[loadtest] ===== REPORT =====
+{
+  "event": "dq-steppe",
+  "buyers": 300,
+  "concurrency": 1,
+  "duration_s": 214.6,
+  "throughput_rps": 1.4,
+  "p50_ms": 438,
+  "p95_ms": 1613,
+  "p99_ms": 2758,
+  "status_counts": {
+    "201": 300
+  },
+  "txn_retries_server_side": 0,
+  "final": {
+    "sold": 279,
+    "capacity": 3000,
+    "available": 2721
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=279 ≤ capacity=3000 → OK ✓
+
+>>> concurrency = 5
+ Container ticket-rush-node-base-run-071209bab505 Creating 
+ Container ticket-rush-node-base-run-071209bab505 Created 
+[loadtest] target=http://gateway:8080 event=dq-steppe buyers=300 concurrency=5 qty=1
+[loadtest] event: Dala Qoshyntary Fest — capacity 3000, available 2721, price 8000.00
+[loadtest]   200/300
+
+[loadtest] ===== REPORT =====
+{
+  "event": "dq-steppe",
+  "buyers": 300,
+  "concurrency": 5,
+  "duration_s": 106.9,
+  "throughput_rps": 2.81,
+  "p50_ms": 1495,
+  "p95_ms": 3560,
+  "p99_ms": 4617,
+  "status_counts": {
+    "201": 300
+  },
+  "txn_retries_server_side": 2,
+  "final": {
+    "sold": 569,
+    "capacity": 3000,
+    "available": 2431
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=569 ≤ capacity=3000 → OK ✓
+
+>>> concurrency = 10
+ Container ticket-rush-node-base-run-81c3d2f91692 Creating 
+ Container ticket-rush-node-base-run-81c3d2f91692 Created 
+[loadtest] target=http://gateway:8080 event=dq-steppe buyers=300 concurrency=10 qty=1
+[loadtest] event: Dala Qoshyntary Fest — capacity 3000, available 2438, price 8000.00
+[loadtest]   200/300
+
+[loadtest] ===== REPORT =====
+{
+  "event": "dq-steppe",
+  "buyers": 300,
+  "concurrency": 10,
+  "duration_s": 94.8,
+  "throughput_rps": 3.16,
+  "p50_ms": 2887,
+  "p95_ms": 5813,
+  "p99_ms": 7078,
+  "status_counts": {
+    "201": 300
+  },
+  "txn_retries_server_side": 6,
+  "final": {
+    "sold": 859,
+    "capacity": 3000,
+    "available": 2141
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=859 ≤ capacity=3000 → OK ✓
+
+>>> concurrency = 50
+ Container ticket-rush-node-base-run-e1ed7c0ce3ab Creating 
+ Container ticket-rush-node-base-run-e1ed7c0ce3ab Created 
+[loadtest] target=http://gateway:8080 event=dq-steppe buyers=300 concurrency=50 qty=1
+[loadtest] event: Dala Qoshyntary Fest — capacity 3000, available 2173, price 8000.00
+[loadtest]   200/300
+
+[loadtest] ===== REPORT =====
+{
+  "event": "dq-steppe",
+  "buyers": 300,
+  "concurrency": 50,
+  "duration_s": 82,
+  "throughput_rps": 3.66,
+  "p50_ms": 12958,
+  "p95_ms": 16892,
+  "p99_ms": 19221,
+  "status_counts": {
+    "201": 300
+  },
+  "txn_retries_server_side": 3,
+  "final": {
+    "sold": 1122,
+    "capacity": 3000,
+    "available": 1878
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=1122 ≤ capacity=3000 → OK ✓
+
+--- final inventory for the event ---
+slug	total_capacity	available	sold
+dq-steppe	3000	1895	1105

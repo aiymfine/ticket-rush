@@ -1,0 +1,32 @@
+=== E6: encoding & schema evolution ===
+Sat Dec 12 18:48:19 UTC 2026
+ Container ticket-rush-node-base-run-b54f8f3d5269 Creating 
+ Container ticket-rush-node-base-run-b54f8f3d5269 Created 
+
+=== encoding: protobuf vs JSON (same message) ===
+
+  protobuf wire size: 130 bytes
+  JSON wire size:     235 bytes
+  compression:        44.7% smaller
+  ✓ protobuf is more compact on the wire — 130 vs 235 bytes
+
+=== schema evolution: new producer → old consumer (backward compat) ===
+
+  ✓ old consumer (v1) reads v1.1 message, all core fields intact
+  ✓ old consumer ignores the unknown field
+
+=== schema evolution: old producer → new consumer (forward compat) ===
+
+  ✓ new consumer (v1.1) reads v1 message
+  ✓ new consumer sees promo_code as empty default
+
+=== field-number rule check ===
+
+  v1:  order_id=1, event_id=2, user_id=3, quantity=4, total_price=5,
+       client_order_id=6, placed_at_unix=7
+  v1.1: promo_code=8 — NEW field gets a NEW number, existing numbers
+        are never reused or renumbered → both directions stay safe.
+  ✓ evolution rule respected (new field, new number, no renumbering)
+
+=== ENCODING RESULT: ALL CHECKS PASSED ===
+encoding exit code: 0

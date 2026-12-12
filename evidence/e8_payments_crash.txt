@@ -1,0 +1,112 @@
+=== E8: payments crash → redelivery → idempotent processing ===
+Sat Dec 12 19:15:59 UTC 2026
+--- background load: 300 buyers / 50 concurrency (indie-wave, cap 2000) ---
+--- killing payments mid-processing ---
+ Container ticket-rush-payments-1 Killing 
+ Container ticket-rush-payments-1 Killed 
+Sat Dec 12 19:16:06 UTC 2026
+--- restarting payments (fresh in-memory dedup map) ---
+ Container ticket-rush-crdb-1-1 Running 
+ Container ticket-rush-kafka-1 Running 
+ Container ticket-rush-crdb-3-1 Running 
+ Container ticket-rush-crdb-2-1 Running 
+ Container ticket-rush-crdb-init-1 Starting 
+ Container ticket-rush-node-base-1 Starting 
+ Container ticket-rush-crdb-1-1 Waiting 
+ Container ticket-rush-crdb-2-1 Waiting 
+ Container ticket-rush-crdb-3-1 Waiting 
+ Container ticket-rush-kafka-1 Waiting 
+ Container ticket-rush-crdb-3-1 Healthy 
+ Container ticket-rush-kafka-1 Healthy 
+ Container ticket-rush-crdb-1-1 Healthy 
+ Container ticket-rush-crdb-2-1 Healthy 
+ Container ticket-rush-crdb-init-1 Started 
+ Container ticket-rush-crdb-init-1 Waiting 
+ Container ticket-rush-node-base-1 Started 
+ Container ticket-rush-node-base-1 Waiting 
+ Container ticket-rush-node-base-1 Exited 
+ Container ticket-rush-crdb-init-1 Exited 
+ Container ticket-rush-db-init-1 Starting 
+ Container ticket-rush-db-init-1 Started 
+ Container ticket-rush-db-init-1 Waiting 
+ Container ticket-rush-db-init-1 Exited 
+ Container ticket-rush-payments-1 Starting 
+ Container ticket-rush-payments-1 Started 
+--- load finished (exit 0) ---
+ Container ticket-rush-node-base-run-211e4f9c9da6 Creating 
+ Container ticket-rush-node-base-run-211e4f9c9da6 Created 
+[loadtest] target=http://gateway:8080 event=indie-wave buyers=300 concurrency=50 qty=1
+[loadtest] event: Indie Wave Almaty — capacity 2000, available 1197, price 15000.00
+[loadtest]   200/300
+
+[loadtest] ===== REPORT =====
+{
+  "event": "indie-wave",
+  "buyers": 300,
+  "concurrency": 50,
+  "duration_s": 30.7,
+  "throughput_rps": 9.78,
+  "p50_ms": 4235,
+  "p95_ms": 7480,
+  "p99_ms": 7682,
+  "status_counts": {
+    "201": 300
+  },
+  "txn_retries_server_side": 0,
+  "final": {
+    "sold": 1103,
+    "capacity": 2000,
+    "available": 897
+  },
+  "oversold": false
+}
+[loadtest] invariant: sold=1103 ≤ capacity=2000 → OK ✓
+--- settling 30s (payments lag + TTL headroom) ---
+--- stuck orders (PENDING_PAYMENT older than 6 min) — expect 0 ---
+stuck
+0
+--- payments metrics: duplicates skipped in-memory after restart ---
+{"service":"payments","uptime_seconds":45,"payments_processed":184,"payments_succeeded":174,"payments_failed":10,"duplicates_skipped_in_memory":0,"abandoned_checkouts":0,"stale_payments_declined":0,"poison_dlq":0}
+--- orders metrics: duplicate payment results skipped by the state guard ---
+{"service":"orders","uptime_seconds":152,"orders_placed":300,"orders_confirmed":131,"orders_cancelled":8,"orders_expired":0,"txn_retries":0,"idempotent_replays":0,"sold_out_rejections":0,"not_found_rejections":0,"outbox_batches":17,"outbox_events_published":300,"payment_results_applied":139,"payment_duplicates_skipped":703}
+--- notifications metrics: duplicate deliveries skipped by the dedup insert ---
+{"service":"notifications","uptime_seconds":151,"notifications_sent":196,"confirmations":186,"failures":10,"expirations":0,"duplicate_deliveries_skipped":0,"poison_dlq":0}
+--- order status breakdown for the event ---
+status	n
+CANCELLED	78
+CONFIRMED	945
+EXPIRED	327
+PENDING_PAYMENT	150
+--- confirmed orders vs confirmation notifications (must match) ---
+confirmed_orders	confirmation_notifications
+2492	2547
+
+--- settled 90s later: async pipeline fully drained ---
+Sat Dec 12 19:19:53 UTC 2026
+--- stuck orders (PENDING_PAYMENT older than 6 min) — expect 0 ---
+stuck
+0
+--- order status breakdown for the event ---
+status	n
+CANCELLED	90
+CONFIRMED	1083
+EXPIRED	327
+--- confirmed orders vs confirmation notifications (settled) ---
+confirmed_orders	confirmation_notifications
+2618	2618
+--- consumer group lag (all should be 0) ---
+
+GROUP           TOPIC               PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                             HOST            CLIENT-ID
+orders-results  payments.results.v1 0          1309            1309            0               ticket-rush-orders-322f7ae4-178a-4828-b869-0653ab9ab393 /172.18.0.3     ticket-rush-orders
+orders-results  payments.results.v1 1          1265            1265            0               ticket-rush-orders-322f7ae4-178a-4828-b869-0653ab9ab393 /172.18.0.3     ticket-rush-orders
+orders-results  payments.results.v1 2          1307            1307            0               ticket-rush-orders-322f7ae4-178a-4828-b869-0653ab9ab393 /172.18.0.3     ticket-rush-orders
+
+GROUP           TOPIC               PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                                    HOST            CLIENT-ID
+notifications   payments.results.v1 1          1265            1265            0               ticket-rush-notifications-3c10e879-a9c3-4deb-902b-14bdcd4d7799 /172.18.0.4     ticket-rush-notifications
+notifications   orders.expired.v1   0          480             480             0               ticket-rush-notifications-3c10e879-a9c3-4deb-902b-14bdcd4d7799 /172.18.0.4     ticket-rush-notifications
+notifications   payments.results.v1 0          1309            1309            0               ticket-rush-notifications-3c10e879-a9c3-4deb-902b-14bdcd4d7799 /172.18.0.4     ticket-rush-notifications
+
+GROUP           TOPIC            PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                               HOST            CLIENT-ID
+payments        orders.placed.v1 0          1315            1315            0               ticket-rush-payments-2e9a9352-7cc5-4a8f-8814-5dd6a54d5948 /172.18.0.6     ticket-rush-payments
+payments        orders.placed.v1 1          1266            1266            0               ticket-rush-payments-2e9a9352-7cc5-4a8f-8814-5dd6a54d5948 /172.18.0.6     ticket-rush-payments
+payments        orders.placed.v1 2          1306            1306            0               ticket-rush-payments-2e9a9352-7cc5-4a8f-8814-5dd6a54d5948 /172.18.0.6     ticket-rush-payments
