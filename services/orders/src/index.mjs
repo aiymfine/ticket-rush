@@ -193,13 +193,19 @@ app.post('/api/orders', async (req, res) => {
     // Two concurrent requests with the same idempotency key: the unique
     // index decides, the loser becomes a replay.
     if (err.code === '23505' && /client_order_id/i.test(`${err.constraint ?? ''} ${err.message ?? ''}`)) {
-      const ex = await pool.query(
-        'SELECT order_id, status, total_price FROM orders WHERE client_order_id = $1',
-        [client_order_id]
-      );
-      if (ex.rowCount > 0) {
-        metrics.inc('idempotent_replays');
-        return res.status(200).json({ ...ex.rows[0], replay: true });
+      try {
+        const ex = await pool.query(
+          'SELECT order_id, status, total_price FROM orders WHERE client_order_id = $1',
+          [client_order_id]
+        );
+        if (ex.rowCount > 0) {
+          metrics.inc('idempotent_replays');
+          return res.status(200).json({ ...ex.rows[0], replay: true });
+        }
+      } catch (lookupErr) {
+        // The replay lookup itself failed (DB trouble): answer, don't hang.
+        log.error(`[orders] idempotent replay lookup failed: ${lookupErr.message}`);
+        return res.status(500).json({ error: 'internal error' });
       }
     }
     if (err instanceof ApiError) {
@@ -209,6 +215,27 @@ app.post('/api/orders', async (req, res) => {
     }
     log.error(`[orders] place failed: ${err.message}`);
     return res.status(500).json({ error: 'internal error' });
+  }
+});
+
+// ---------------------------------------------------------------- live feed
+// NOTE: registered BEFORE /api/orders/:id on purpose — Express matches
+// in registration order, and ':id' would otherwise swallow the literal
+// 'recent' and fail the UUID guard with 422.
+app.get('/api/orders/recent', async (req, res) => {
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20) || 20));
+  try {
+    const r = await pool.query(
+      `SELECT o.order_id, o.user_id, o.quantity, o.total_price, o.status, o.placed_at,
+              e.name AS event_name, e.slug AS event_slug
+       FROM orders o JOIN events e ON e.event_id = o.event_id
+       ORDER BY o.placed_at DESC
+       LIMIT $1`,
+      [limit]
+    );
+    res.json({ orders: r.rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -225,24 +252,6 @@ app.get('/api/orders/:id', async (req, res) => {
     );
     if (r.rowCount === 0) return res.status(404).json({ error: 'order not found' });
     res.json(r.rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ---------------------------------------------------------------- live feed
-app.get('/api/orders/recent', async (req, res) => {
-  const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20) || 20));
-  try {
-    const r = await pool.query(
-      `SELECT o.order_id, o.user_id, o.quantity, o.total_price, o.status, o.placed_at,
-              e.name AS event_name, e.slug AS event_slug
-       FROM orders o JOIN events e ON e.event_id = o.event_id
-       ORDER BY o.placed_at DESC
-       LIMIT $1`,
-      [limit]
-    );
-    res.json({ orders: r.rows });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -362,31 +371,34 @@ const consumer = await runConsumer({
   handler: async ({ message }) => {
     const result = decodeOrThrow(PaymentResult, message.value);
     if (result.status === 'SUCCEEDED') {
-      await withTxn(pool, async (client) => {
+      const outcome = await withTxn(pool, async (client) => {
         const upd = await client.query(
           `UPDATE orders SET status = 'CONFIRMED', paid_at = now()
            WHERE order_id = $1 AND status = 'PENDING_PAYMENT'
            RETURNING event_id`,
           [String(result.order_id)]
         );
-        if (upd.rowCount === 0) { metrics.inc('payment_duplicates_skipped'); return; }
+        if (upd.rowCount === 0) return 'skipped';
         await client.query(
           `INSERT INTO payments (order_id, event_id, status) VALUES ($1, $2, 'SUCCEEDED')
            ON CONFLICT (order_id) DO NOTHING`,
           [String(result.order_id), String(result.event_id)]
         );
-        metrics.inc('payment_results_applied');
-        metrics.inc('orders_confirmed');
+        return 'applied';
       }, { onRetry: () => metrics.inc('txn_retries') });
+      // Metrics live OUTSIDE the txn callback: a 40001 retry re-runs the
+      // body, so counting inside would over-count (audit L6).
+      if (outcome === 'skipped') metrics.inc('payment_duplicates_skipped');
+      else { metrics.inc('payment_results_applied'); metrics.inc('orders_confirmed'); }
     } else if (result.status === 'FAILED') {
-      await withTxn(pool, async (client) => {
+      const outcome = await withTxn(pool, async (client) => {
         const upd = await client.query(
           `UPDATE orders SET status = 'CANCELLED'
            WHERE order_id = $1 AND status = 'PENDING_PAYMENT'
            RETURNING event_id, quantity`,
           [String(result.order_id)]
         );
-        if (upd.rowCount === 0) { metrics.inc('payment_duplicates_skipped'); return; }
+        if (upd.rowCount === 0) return 'skipped';
         const { event_id, quantity } = upd.rows[0];
         await client.query('UPDATE events SET available = available + $2 WHERE event_id = $1', [event_id, quantity]);
         await client.query(
@@ -394,9 +406,10 @@ const consumer = await runConsumer({
            ON CONFLICT (order_id) DO NOTHING`,
           [String(result.order_id), String(result.event_id)]
         );
-        metrics.inc('payment_results_applied');
-        metrics.inc('orders_cancelled');
+        return 'applied';
       }, { onRetry: () => metrics.inc('txn_retries') });
+      if (outcome === 'skipped') metrics.inc('payment_duplicates_skipped');
+      else { metrics.inc('payment_results_applied'); metrics.inc('orders_cancelled'); }
     }
   },
 });

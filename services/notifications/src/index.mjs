@@ -89,8 +89,12 @@ app.get('/api/health', async (req, res) => {
 app.get('/api/metrics', (req, res) => res.json(metrics.snapshot()));
 app.get('/api/notifications/recent', async (req, res) => {
   const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20) || 20));
-  const r = await pool.query('SELECT notification_id, order_id, kind, message, created_at FROM notifications_log ORDER BY created_at DESC LIMIT $1', [limit]);
-  res.json({ notifications: r.rows });
+  try {
+    const r = await pool.query('SELECT notification_id, order_id, kind, message, created_at FROM notifications_log ORDER BY created_at DESC LIMIT $1', [limit]);
+    res.json({ notifications: r.rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 app.listen(PORT, '0.0.0.0', () => log.info(`[notifications] listening on :${PORT}`));
 

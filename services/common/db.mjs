@@ -30,9 +30,12 @@ export function sleep(ms) {
 }
 
 export function createPool(url, { max = 8, log = console } = {}) {
-  // The connection string lists all three CRDB nodes: the pool spreads
-  // connections across them, so losing a node degrades rather than kills
-  // the service (dead node connections fail, retries land on survivors).
+  // All services connect through crdb-1 (node-pg cannot parse
+  // comma-separated hosts in a URL). Failover is server-side: Raft
+  // keeps serving ranges from the surviving replicas. A lost crdb-1
+  // surfaces as retryable connection errors → withTxn retries →
+  // consumer self-restart (kafka.mjs exit path); E2 exercises the
+  // crdb-2 loss case end to end.
   const pool = new pg.Pool({
     connectionString: url,
     max,

@@ -35,7 +35,7 @@ A ticket platform is a near-perfect stress test of data systems:
 |---|---|
 | Exact "sold out" under a race | **Serializable isolation by default** — every transaction is serializable without opt-in knobs; write-skew on the inventory row is structurally impossible |
 | Survive a dead node mid-load | **Raft consensus per range, replication factor 3** — a killed node triggers leader re-election in seconds, writes keep flowing |
-| Hot-row contention at scale | **Range partitioning** — an event's orders live in one range, a hash-sharded index spreads point lookups across 16 pre-split ranges |
+| Hot-row contention at scale | **Range partitioning** — an event's orders live in one range, a hash-sharded index spreads point lookups across 16 hash buckets (which merge into fewer ranges at lab data sizes — see E3) |
 | Read storms without load | **Follower reads with bounded staleness** — catalogue reads served from any replica, `follower_read_timestamp()` bounds the lag |
 | Familiar SQL tooling | **PostgreSQL wire protocol** — the standard `pg` client just works |
 
@@ -127,8 +127,11 @@ published. A crash between publish and mark produces a duplicate event
 consumer restart is expected. The orders service applies payment
 results through **guarded state transitions** (`PENDING_PAYMENT →
 CONFIRMED/CANCELLED`, anything else = skip + counter). The payments
-simulator additionally keeps an in-memory dedup map — both layers are
-visible in the metrics during the crash experiment (E8).
+simulator keeps an in-memory dedup map, the notifications consumer
+gates inserts with `WHERE NOT EXISTS`, and the analytics consumer
+commits a dedup row in the same transaction as its rollup upsert —
+every consumer is idempotent, and the layers are visible in the
+metrics during the crash experiment (E8).
 
 **4. Client-side retry on 40001.** CRDB aborts conflicting SERIALIZABLE
 transactions and tells the client to retry; every write path goes
@@ -176,9 +179,10 @@ bash experiments/e1_oversell.sh
 bash experiments/e1_oversell.sh e2_kill_db_node.sh   # … or one by one
 ```
 
-Web UI on `http://localhost:8080`. API on `http://localhost:8080/api/*`.
-CRDB console on `http://localhost:8080` is not exposed; use
-`docker compose exec crdb-1 cockroach sql --insecure` for inspection.
+Web UI + API on `http://localhost:8080`. Kafka CLI tooling on
+`localhost:9092`, CRDB admin console on `http://localhost:8090` —
+all host port bindings are loopback-only (`127.0.0.1`). For SQL
+inspection: `docker compose exec crdb-1 cockroach sql --insecure`.
 
 ---
 
@@ -201,10 +205,12 @@ The numbers below are live captures, not projections — each links to
 the raw evidence file.
 
 - **E1 — oversell (1000 buyers → 100 tickets, c=200):** 99/100 sold at
-  the race's end, 0 oversold; 898 clean `409 Sold out`, 1 idempotent
-  replay `201`, 1 network error; after payment settle: 93 CONFIRMED +
-  8 CANCELLED (failed payments), 7 released back in stock; 16.06 rps,
-  p95 26.7s under maximum contention (`evidence/e1_oversell.txt`)
+  the race's end, 0 oversold; 898 clean `409 Sold out`, 1 network
+  error — and one extra `201`: a mid-race payment failure released a
+  ticket that a still-queued buyer took (the 101st order; zero oversell
+  at every instant); after payment settle: 93 CONFIRMED + 8 CANCELLED
+  (failed payments), 7 released back in stock; 16.06 rps, p95 26.7s
+  under maximum contention (`evidence/e1_oversell.txt`)
 - **E2 — node kill mid-load:** `crdb-2` killed during a 600-buyer run:
   583×201, 17 honest network errors during Raft re-election, 1
   server-side txn retry; inventory invariant held to the last row; the
@@ -222,10 +228,9 @@ the raw evidence file.
   (`evidence/e7_load_levels.txt`)
 - **E8 — crash safety:** payments killed mid-load and restarted into a
   full redelivery: 0 stuck orders, 0 double effects — the orders state
-  guard skipped 703 stale duplicate payment results, the notifications
-  dedup insert skipped 4 redelivered duplicates; settled:
-  confirmed orders = confirmation notifications = 2618, all consumer
-  lags 0 (`evidence/e8_payments_crash.txt`)
+  guard skipped 703 stale duplicate payment results; settled:
+  confirmed orders = confirmation notifications = 2618, consumer lag 0
+  on every captured group (`evidence/e8_payments_crash.txt`)
 
 ---
 
@@ -286,6 +291,11 @@ These are the war stories; they are the point of a lab.
   the Kafka contract, which is the part a real PSP would plug into.
 - Kafka replication is 1 (single broker) — the focus is delivery
   semantics and consumer idempotency, not broker HA.
+- Delivery-semantics exception: a *Kafka producer* failure inside a
+  consumer handler is logged and the message skipped (at-most-once on
+  that one path, after KafkaJS's own retries); the inventory self-heals
+  via the expiry sweeper. DB failures retry in place and restart the
+  service (at-least-once).
 
 ## Authorship & AI-assistance disclosure
 

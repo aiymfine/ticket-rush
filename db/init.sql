@@ -111,3 +111,15 @@ CREATE TABLE IF NOT EXISTS sales_rollup (
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (event_id, bucket_ts)
 );
+
+-- ----------------------------------------------------------------
+-- analytics_dedup: idempotency gate for the analytics consumer. The
+-- (order_id, kind) row commits in the SAME transaction as the rollup
+-- upsert, so a redelivered message counts nothing (same pattern as
+-- the notifications consumer's dedup insert).
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS analytics_dedup (
+  order_id UUID NOT NULL,
+  kind     STRING NOT NULL,
+  PRIMARY KEY (order_id, kind)
+);

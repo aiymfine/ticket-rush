@@ -5,7 +5,7 @@
 // A separate consumer group from payments/notifications: every topic
 // fan-out is an independent, independently-scaled reader.
 import express from 'express';
-import { createPool } from '../../common/db.mjs';
+import { createPool, withTxn } from '../../common/db.mjs';
 import { createKafka, connectProducer, runConsumer } from '../../common/kafka.mjs';
 import { OrderPlaced, PaymentResult, decodeOrThrow } from '../../common/proto.mjs';
 import { createMetrics } from '../../common/metrics.mjs';
@@ -13,7 +13,8 @@ import { createMetrics } from '../../common/metrics.mjs';
 const PORT = Number(process.env.PORT || 8084);
 
 const metrics = createMetrics('analytics', [
-  'order_events_consumed', 'payment_events_consumed', 'rollups_upserted', 'poison_dlq',
+  'order_events_consumed', 'payment_events_consumed', 'rollups_upserted',
+  'duplicates_skipped', 'txn_retries', 'poison_dlq',
 ]);
 
 const log = console;
@@ -27,7 +28,13 @@ const kafka = createKafka('analytics');
 const producer = await connectProducer(kafka);
 
 function minuteBucket(unixMs) {
-  const d = new Date(unixMs);
+  // ProtobufJS decodes 64-bit integer fields as Long objects, not JS
+  // numbers — `new Date(Long)` is an Invalid Date and toISOString()
+  // throws "Invalid time value" (which would silently skip EVERY
+  // message). Coerce explicitly; a malformed/missing timestamp falls
+  // back to the arrival time so the event still lands in a bucket.
+  const ms = Number(unixMs);
+  const d = Number.isFinite(ms) && ms > 0 ? new Date(ms) : new Date();
   d.setSeconds(0, 0);
   return d.toISOString();
 }
@@ -43,30 +50,49 @@ const consumer = await runConsumer({
   handler: async ({ topic, message }) => {
     if (topic === 'orders.placed.v1') {
       const e = decodeOrThrow(OrderPlaced, message.value);
-      await pool.query(
-        `INSERT INTO sales_rollup (event_id, bucket_ts, orders_placed)
-         VALUES ($1, $2, 1)
-         ON CONFLICT (event_id, bucket_ts) DO UPDATE
-         SET orders_placed = sales_rollup.orders_placed + excluded.orders_placed,
-             updated_at = now()`,
-        [e.event_id, minuteBucket(e.placed_at_unix)]
-      );
-      metrics.inc('order_events_consumed');
-      metrics.inc('rollups_upserted');
+      // Idempotency gate: the dedup row and the rollup upsert commit in
+      // ONE transaction, so a redelivered message inserts nothing and
+      // counts nothing (same pattern as the notifications consumer).
+      const applied = await withTxn(pool, async (client) => {
+        const gate = await client.query(
+          'INSERT INTO analytics_dedup (order_id, kind) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING order_id',
+          [String(e.order_id), 'placed']
+        );
+        if (gate.rowCount === 0) return false;
+        await client.query(
+          `INSERT INTO sales_rollup (event_id, bucket_ts, orders_placed)
+           VALUES ($1, $2, 1)
+           ON CONFLICT (event_id, bucket_ts) DO UPDATE
+           SET orders_placed = sales_rollup.orders_placed + excluded.orders_placed,
+               updated_at = now()`,
+          [e.event_id, minuteBucket(e.placed_at_unix)]
+        );
+        return true;
+      }, { onRetry: () => metrics.inc('txn_retries') });
+      if (applied) { metrics.inc('order_events_consumed'); metrics.inc('rollups_upserted'); }
+      else metrics.inc('duplicates_skipped');
     } else if (topic === 'payments.results.v1') {
       const r = decodeOrThrow(PaymentResult, message.value);
       if (r.status !== 'SUCCEEDED') return; // failures/expiries never count as revenue
-      await pool.query(
-        `INSERT INTO sales_rollup (event_id, bucket_ts, tickets_sold, revenue)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (event_id, bucket_ts) DO UPDATE
-         SET tickets_sold = sales_rollup.tickets_sold + excluded.tickets_sold,
-             revenue = sales_rollup.revenue + excluded.revenue,
-             updated_at = now()`,
-        [r.event_id, minuteBucket(r.processed_at_unix), r.quantity, r.total_price]
-      );
-      metrics.inc('payment_events_consumed');
-      metrics.inc('rollups_upserted');
+      const applied = await withTxn(pool, async (client) => {
+        const gate = await client.query(
+          'INSERT INTO analytics_dedup (order_id, kind) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING order_id',
+          [String(r.order_id), 'payment_result']
+        );
+        if (gate.rowCount === 0) return false;
+        await client.query(
+          `INSERT INTO sales_rollup (event_id, bucket_ts, tickets_sold, revenue)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (event_id, bucket_ts) DO UPDATE
+           SET tickets_sold = sales_rollup.tickets_sold + excluded.tickets_sold,
+               revenue = sales_rollup.revenue + excluded.revenue,
+               updated_at = now()`,
+          [r.event_id, minuteBucket(r.processed_at_unix), r.quantity, r.total_price]
+        );
+        return true;
+      }, { onRetry: () => metrics.inc('txn_retries') });
+      if (applied) { metrics.inc('payment_events_consumed'); metrics.inc('rollups_upserted'); }
+      else metrics.inc('duplicates_skipped');
     }
   },
 });

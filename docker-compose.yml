@@ -19,6 +19,11 @@ services:
     image: ticket-rush-node:local
     restart: "no"
     entrypoint: ["true"]
+    # One-shot runners (smoke, loadtest, probes) inherit the in-network
+    # defaults so the documented bare `docker compose run` command works.
+    environment:
+      <<: *runtime-env
+      DATABASE_URL: postgres://root@crdb-1:26257/ticket_rush?sslmode=disable
 
   # ------------------------------------------------------------------
   # CockroachDB cluster: 3 nodes, replication factor 3, Raft per range.
@@ -32,7 +37,7 @@ services:
     volumes:
       - crdb-1-data:/cockroach/cockroach-data
     ports:
-      - "8090:8080"   # CRDB admin UI (through crdb-1 only)
+      - "127.0.0.1:8090:8080"   # CRDB admin UI (loopback-only, through crdb-1)
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "cockroach", "sql", "--insecure", "--host=127.0.0.1", "-e", "SELECT 1"]
@@ -93,7 +98,7 @@ services:
     volumes:
       - kafka-data:/var/lib/kafka/data
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"   # loopback-only (CLI tooling)
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
@@ -237,7 +242,7 @@ services:
       ANALYTICS_URL: http://analytics:8084
       NOTIFICATIONS_URL: http://notifications:8083
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # loopback-only (web UI + API)
     depends_on:
       orders:
         condition: service_started
